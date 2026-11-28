@@ -1,149 +1,66 @@
- /*jshint esversion: 6 */
- const path = require('path');
- const yaml = require('yaml');
- const fs = require('fs-extra');
+const path = require('path')
+const yaml = require('yaml')
+const fs = require('fs-extra')
 
- const PUBLIC = `public`;
- const pathOfPublic = path.join(__dirname, '..', PUBLIC);
+function validateApp(version, filename) {
+    const appsDir = path.join(__dirname, '..', 'public', version, 'apps')
+    const logosDir = path.join(__dirname, '..', 'public', version, 'logos')
+    // v5 initially contains copies of the v4 templates.
+    const captainVersions = version === 'v4' ? ['4'] : ['4', '5']
 
+    if (!filename.endsWith('.yml')) {
+        throw new Error(
+            `All files in ${version} must end with .yml: ${filename}`
+        )
+    }
 
- // validating version 4
- function validateV4() {
+    const name = path.basename(filename, '.yml')
+    const app = `${version}/${name}`
+    const template = yaml.parse(
+        fs.readFileSync(path.join(appsDir, filename), 'utf-8')
+    )
 
-     const version = '4';
-     const pathOfVersion = path.join(pathOfPublic, 'v' + version);
-     const pathOfApps = path.join(pathOfVersion, 'apps');
+    if (!captainVersions.includes(String(template.captainVersion))) {
+        throw new Error(
+            `Expected captainVersion ${captainVersions.join(' or ')} for ${app}`
+        )
+    }
 
-     return fs.readdir(pathOfApps)
-         .then(function (items) {
+    const metadata = template.caproverOneClickApp
+    if (!metadata) {
+        throw new Error(`Cannot find caproverOneClickApp for ${app}`)
+    }
+    if (!metadata.description) {
+        throw new Error(`Cannot find description for ${app}`)
+    }
+    if (metadata.description.length > 200) {
+        throw new Error(`Description too long for ${app} - max 200 chars`)
+    }
+    if (!metadata.instructions?.start || !metadata.instructions?.end) {
+        throw new Error(
+            `Cannot find instructions.start or instructions.end for ${app}`
+        )
+    }
+    if (!template.services) {
+        throw new Error(`Cannot find services for ${app}`)
+    }
 
-             const apps = items.filter(v => v.includes('.yml'));
+    const logoPath = path.join(logosDir, name + '.png')
+    if (!fs.existsSync(logoPath) || !fs.statSync(logoPath).isFile()) {
+        throw new Error(`Cannot find logo for ${app}: ${logoPath}`)
+    }
 
-             if (items.length !== apps.length) {
-                 throw new Error('All files in v4 must end with .yml');
-             }
+    console.log(`Validated ${app}`)
+}
 
-             for (var i = 0; i < apps.length; i++) {
-                 const contentString = fs.readFileSync(path.join(pathOfApps, apps[i]), 'utf-8');
-                 const content = yaml.parse(contentString);
-                 const captainVersion = (content.captainVersion + '');
-                 const versionString = (version + '');
-                 if (versionString !== captainVersion)
-                     throw new Error(`unmatched versions   ${versionString}  ${captainVersion} for ${apps[i]}`);
-
-                 apps[i] = apps[i].replace('.yml', '');
-
-                 if (!content.caproverOneClickApp) {
-                     throw new Error(`Cannot find caproverOneClickApp for ${apps[i]}`);
-                 }
-
-                 if (!content.caproverOneClickApp.description) {
-                     throw new Error(`Cannot find description for ${apps[i]}`);
-                 }
-
-                 if (content.caproverOneClickApp.description.length > 200) {
-                     throw new Error(`Description too long for ${apps[i]}  - keep it below 200 chars`);
-                 }
-
-                 if (!content.caproverOneClickApp.instructions ||
-                     !content.caproverOneClickApp.instructions.start ||
-                     !content.caproverOneClickApp.instructions.end) {
-                     throw new Error(`Cannot find instructions.start or instructions.end for ${apps[i]}`);
-                 }
-
-                 if (!content.services) {
-                     throw new Error(`Cannot find services for ${apps[i]}`);
-                 }
-
-                 Object.keys(content.services).forEach(
-                     (serviceName) => { // jshint ignore:line
-                         const s = content.services[serviceName];
-                         if (s.image && s.image.endsWith(':latest')) {
-                             // throw new Error(`"latest" tag is not allowed as it can change and break the setup, see ${apps[i]}`);
-                         }
-                     });
-
-                 const logoFileName = apps[i] + '.png';
-
-                 const logoFullPath = path.join(pathOfVersion, 'logos', logoFileName);
-
-                 if (!fs.existsSync(logoFullPath) ||
-                     !fs.statSync(logoFullPath).isFile()) {
-                     let printablePath = logoFullPath;
-                     printablePath = printablePath.substr(printablePath.indexOf(`/${PUBLIC}`));
-                     throw new Error(`Cannot find logo for ${apps[i]} ${printablePath}`);
-                 }
-
-                 console.log(`Validated ${apps[i]}`);
-
-             }
-
-         });
- }
-
- // validating version 2
- function validateV2() {
-
-     const version = '2';
-     const pathOfVersion = path.join(pathOfPublic, 'v' + version);
-     const pathOfApps = path.join(pathOfVersion, 'apps');
-
-     if (!fs.existsSync(pathOfApps)) {
-         return;
-     }
-
-     return fs.readdir(pathOfApps)
-         .then(function (items) {
-
-             const apps = items.filter(v => v.includes('.json'));
-
-             if (items.length !== apps.length) {
-                 throw new Error('All files in v2 must end with .json');
-             }
-
-             for (var i = 0; i < apps.length; i++) {
-                 const contentString = fs.readFileSync(path.join(pathOfApps, apps[i]));
-                 const content = JSON.parse(contentString);
-                 const captainVersion = (content.captainVersion + '');
-                 const versionString = (version + '');
-                 if (versionString !== captainVersion)
-                     throw new Error(`unmatched versions   ${versionString}  ${captainVersion} for ${apps[i]}`);
-
-                 apps[i] = apps[i].replace('.json', '');
-
-                 if (!content.description) {
-                     throw new Error(`Cannot find description for ${apps[i]}`);
-                 }
-                 if (content.description.length > 200) {
-                     throw new Error(`Description too long for ${apps[i]}  - keep it below 200 chars`);
-                 }
-
-                 const logoFileName = apps[i] + '.png';
-
-                 const logoFullPath = path.join(pathOfVersion, 'logos', logoFileName);
-
-                 if (!fs.existsSync(logoFullPath) ||
-                     !fs.statSync(logoFullPath).isFile()) {
-                     let printablePath = logoFullPath;
-                     printablePath = printablePath.substr(printablePath.indexOf(`/${PUBLIC}`));
-                     throw new Error(`Cannot find logo for ${apps[i]} ${printablePath}`);
-                 }
-
-                 console.log(`Validated ${apps[i]}`);
-
-             }
-
-         });
- }
-
- Promise.resolve()
-     .then(function () {
-         return validateV2();
-     })
-     .then(function () {
-         return validateV4();
-     })
-     .catch(function (err) {
-         console.error(err);
-         process.exit(127);
-     });
+try {
+    for (const version of ['v4', 'v5']) {
+        const appsDir = path.join(__dirname, '..', 'public', version, 'apps')
+        for (const filename of fs.readdirSync(appsDir)) {
+            validateApp(version, filename)
+        }
+    }
+} catch (err) {
+    console.error(err)
+    process.exit(127)
+}
